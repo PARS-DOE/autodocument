@@ -1,3 +1,5 @@
+[![MseeP.ai Security Assessment Badge](https://mseep.net/pr/pars-doe-autodocument-badge.png)](https://mseep.ai/app/pars-doe-autodocument)
+
 # Autodocument MCP Server
 
 An MCP (Model Context Protocol) server that automatically generates documentation for code repositories by analyzing directory structures and code files using OpenRouter API.
