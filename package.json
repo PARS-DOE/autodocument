@@ -22,10 +22,13 @@
   "author": "United States Department of Energy",
   "license": "CC0-1.0",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^0.1.0",
+    "@modelcontextprotocol/sdk": "^1.19.1",
     "axios": "^1.6.0",
-    "ignore": "^5.3.0",
-    "openai": "^4.17.0"
+    "ignore": "^6.0.2",
+    "openai": "^4.17.0",
+    "tree-sitter": "0.21.1",
+    "tree-sitter-bsl": "^0.1.5",
+    "web-tree-sitter": "^0.25.10"
   },
   "devDependencies": {
     "@types/node": "^20.8.9",
