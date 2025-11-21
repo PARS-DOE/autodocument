@@ -1,5 +1,6 @@
 import { OpenAI } from 'openai';
 import { getConfig } from '../config.js';
+import { ProviderRotationManager, createDefaultRotationManager } from '../providers/provider-rotation.js';
 
 /**
  * Response from the LLM after generating documentation
@@ -11,39 +12,66 @@ export interface DocumentationResponse {
 }
 
 /**
- * Client for communicating with OpenRouter API using OpenAI SDK
+ * Client for communicating with AI providers using OpenAI SDK
+ * Supports multiple providers: OpenRouter, Gemini, Groq, Ollama
  */
 export class OpenRouterClient {
   private client: OpenAI;
   private config = getConfig();
+  private rotationManager?: ProviderRotationManager;
+  private useRotation: boolean;
 
   /**
-   * Creates a new OpenRouter client
-   * @param apiKey OpenRouter API key (overrides config)
+   * Creates a new AI client with optional provider rotation
+   * @param apiKey API key (overrides config and environment)
    * @param model LLM model to use (overrides config)
+   * @param useRotation Enable provider rotation (default: true if ENABLE_ROTATION env is set)
    */
-  constructor(apiKey?: string, model?: string) {
-    if (apiKey) {
-      this.config.openRouter.apiKey = apiKey;
-    }
+  constructor(apiKey?: string, model?: string, useRotation?: boolean) {
+    this.useRotation = useRotation ?? (process.env.ENABLE_ROTATION === 'true');
 
-    if (model) {
-      this.config.openRouter.model = model;
-    }
+    if (this.useRotation) {
+      // Use rotation manager for automatic fallback
+      this.rotationManager = createDefaultRotationManager();
 
-    // Validate API key
-    if (!this.config.openRouter.apiKey) {
-      throw new Error('OpenRouter API key is required. Set OPENROUTER_API_KEY environment variable or pass it to the constructor.');
-    }
+      // Override with provided keys if available
+      if (apiKey) {
+        const provider = process.env.PRIMARY_PROVIDER || 'gemini';
+        this.rotationManager.setApiKey(provider as any, apiKey);
+      }
+      if (model) {
+        const provider = process.env.PRIMARY_PROVIDER || 'gemini';
+        this.rotationManager.setModel(provider as any, model);
+      }
 
-    // Initialize OpenAI client with OpenRouter base URL
-    this.client = new OpenAI({
-      apiKey: this.config.openRouter.apiKey,
-      baseURL: this.config.openRouter.baseUrl,
-      defaultHeaders: {
-        'HTTP-Referer': 'https://github.com/PARS-DOE/autodocument', // Required by OpenRouter
-      },
-    });
+      this.client = this.rotationManager.createClient();
+    } else {
+      // Legacy mode: use OpenRouter only
+      if (apiKey) {
+        this.config.openRouter.apiKey = apiKey;
+      }
+
+      if (model) {
+        this.config.openRouter.model = model;
+      }
+
+      // Validate API key
+      if (!this.config.openRouter.apiKey) {
+        throw new Error(
+          'OpenRouter API key is required. Set OPENROUTER_API_KEY environment variable or pass it to the constructor. ' +
+          'Or enable rotation mode with ENABLE_ROTATION=true to use free providers.'
+        );
+      }
+
+      // Initialize OpenAI client with OpenRouter base URL
+      this.client = new OpenAI({
+        apiKey: this.config.openRouter.apiKey,
+        baseURL: this.config.openRouter.baseUrl,
+        defaultHeaders: {
+          'HTTP-Referer': 'https://github.com/PARS-DOE/autodocument',
+        },
+      });
+    }
   }
   
   /**
@@ -97,9 +125,20 @@ export class OpenRouterClient {
       }
       userMessage += "\n\nThe output should be in Markdown format with appropriate headings and explanations. DO NOT INCLUDE CODE SAMPLES OR CODE BLOCKS.";
 
-      // Make request to OpenRouter
+      // Determine model to use
+      const modelToUse = this.rotationManager?.getCurrentModel() || this.config.openRouter.model;
+
+      // Check limits before making request
+      if (this.rotationManager) {
+        const warning = this.rotationManager.checkLimits();
+        if (warning) {
+          console.warn(warning);
+        }
+      }
+
+      // Make request to AI provider
       const completion = await this.client.chat.completions.create({
-        model: this.config.openRouter.model,
+        model: modelToUse,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userMessage }
@@ -111,12 +150,26 @@ export class OpenRouterClient {
       // Extract generated documentation
       const choice = completion.choices?.[0];
       const generatedContent = choice?.message?.content || '';
+
+      // Track usage if rotation is enabled
+      if (this.rotationManager) {
+        const inputTokens = completion.usage?.prompt_tokens || 0;
+        const outputTokens = completion.usage?.completion_tokens || 0;
+        this.rotationManager.recordSuccess(inputTokens, outputTokens);
+      }
+
       return {
         content: generatedContent,
         successful: true
       };
     } catch (error: any) {
       console.error('Error generating documentation:', error.message);
+
+      // Track error if rotation is enabled
+      if (this.rotationManager) {
+        this.rotationManager.recordError(error.message);
+      }
+
       return {
         content: '',
         successful: false,
@@ -162,5 +215,30 @@ export class OpenRouterClient {
       isTopLevel,
       childrenDocs
     );
+  }
+
+  /**
+   * Print provider usage statistics (if rotation is enabled)
+   */
+  printUsageStats(): void {
+    if (this.rotationManager) {
+      this.rotationManager.printUsageStats();
+    } else {
+      console.error('Provider rotation is disabled. Enable with ENABLE_ROTATION=true');
+    }
+  }
+
+  /**
+   * Get current provider name (if rotation is enabled)
+   */
+  getCurrentProvider(): string | undefined {
+    return this.rotationManager?.getCurrentProvider();
+  }
+
+  /**
+   * Get current model name
+   */
+  getCurrentModel(): string {
+    return this.rotationManager?.getCurrentModel() || this.config.openRouter.model;
   }
 }
