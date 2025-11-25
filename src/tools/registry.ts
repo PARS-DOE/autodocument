@@ -2,6 +2,7 @@ import { BaseTool } from './base-tool.js';
 import { DocumentationTool } from './documentation-tool.js';
 import { TestPlanTool } from './testplan-tool.js';
 import { ReviewTool } from './review-tool.js';
+import { InlineDocsTool } from './inline-docs-tool.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 
 /**
@@ -29,15 +30,19 @@ export class ToolRegistry {
     // Register documentation tool
     const documentationTool = new DocumentationTool(apiKey, model);
     this.registerTool(documentationTool);
-    
+
     // Register test plan tool
     const testPlanTool = new TestPlanTool(apiKey, model);
     this.registerTool(testPlanTool);
-    
+
     // Register code review tool
     const reviewTool = new ReviewTool(apiKey, model);
     this.registerTool(reviewTool);
-    
+
+    // Register inline docs tool
+    const inlineDocsTool = new InlineDocsTool(apiKey, model);
+    this.registerTool(inlineDocsTool);
+
     // Register more tools here...
   }
   
